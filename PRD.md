@@ -4,6 +4,12 @@
 
 [Configuration](#configuration) · [Behavior](#interaction-contract) · [Recovery](#safety-and-recovery) · [Status and pickers](#integration-examples) · [Delivery](#delivery-gates)
 
+## Product boundary
+
+**Generalize first.** The standalone product owns reversible parking, restoration, deadlines, guarded commit and neutral state formats. It owns no personal keymap, quit menu, immediate-kill shortcuts, theme, picker, editor integration, preferred directory, timing profile or legacy config migration. No built-in personal preset, even behind an option. Examples are arbitrary caller input, not defaults. Never special-case a particular user, path, key, table, theme, session name or installed plugin.
+
+Implement and test with stock tmux and unrelated synthetic inputs before opening any consumer config. The actual user profile is a later, separate end-to-end test of an unchanged plugin using only documented interfaces. A workaround for a single profile belongs downstream, not in the plugin.
+
 ## Outcome
 
 A user should be able to remove work from view immediately, realize a mistake, and recover the **same live terminal** with one prefixed action. No confirmation on the reversible path, no shell reconstruction, and no interference with typing in the replacement pane.
@@ -37,21 +43,14 @@ set -g @soft-close-undo-key 'u'
 
 On a disposable two-pane workspace start a counter in one pane. Press prefix + `X`, keep typing normally in the other pane, then prefix + `u`. The same counter should be further along, with its scrollback and PID retained. Native `x` remains untouched. The example uses `X`, not `c`, because stock prefix + `c` creates a window. **Check your own bindings first:** explicitly assigning a key replaces its current prefix action.
 
-### Full opt-in profile
+### A different profile
 
-This preserves the prototype's shortcuts. It deliberately takes over `c` and `q`; arrange replacement shortcuts for new-window and display-panes yourself if needed. **The optional `q` menu has immediate, irreversible actions.** Leave it out if you only need undo.
+This user wants only a window shortcut, a longer session grace and no early commit. Other users can choose completely different actions without modifying the plugin.
 
 ```tmux
-set -g @plugin 'dabstractor/tmux-soft-close'
-set -g @soft-close-pane-key       'c'
-set -g @soft-close-window-key     'C-c C-w'
-set -g @soft-close-session-key    'C'
-set -g @soft-close-undo-key       'u'
-set -g @soft-close-quit-key       'q'
-set -g @soft-close-quick-window   5
-set -g @soft-close-grace-pane     12
-set -g @soft-close-grace-window   15
-set -g @soft-close-grace-session  30
+set -g @soft-close-window-key 'F6 F7'
+set -g @soft-close-undo-key 'F8'
+set -g @soft-close-grace-session 90
 ```
 
 ### Stable settings
@@ -62,12 +61,13 @@ All settings are global tmux user options. No shortcut is enabled by default. Ke
 | --- | --- | --- |
 | `pane-key`, `window-key`, `session-key` | empty | Request soft close at the specified scope. Promotion is automatic even if the wider scope has no direct key. |
 | `undo-key` | empty | Restore the newest pending item owned by this client. |
-| `commit-key` | empty | Explicitly and permanently destroy that exact pending item at any time before expiry. Never open the quit menu or kill current focus as a fallback. |
-| `quit-key` | empty | Opt into the separate quick-commit / immediate-quit dispatcher below. Not needed for ordinary undo. |
-| `grace-pane`, `grace-window`, `grace-session` | `15`, `30`, `60` | Seconds of retention by **effective** scope. Positive finite decimals in `[0.1, 86400]`. Never interpret zero or a malformed value as immediate destruction. |
-| `quick-window` | `0` | Seconds after the newest close in which `quit-key` means commit. `0` disables quick commit, not retention or the explicit commit key. Range `0` or `[0.1, 86400]`, capped at the item's grace. |
+| `commit-key` | empty | Explicitly and permanently destroy that exact pending item at any time before expiry. Never kill current focus as a fallback. |
+| `quick-key` | empty | Commit only during the newest close's short window. Otherwise give feedback or enter the configured table. |
+| `otherwise-table` | empty | Optional existing user-owned table to enter on a clean negative quick decision. Requires `quick-key`. Never created, bound or cleared by this plugin. |
+| `grace-pane`, `grace-window`, `grace-session` | `30` each | Seconds of retention by **effective** scope. Positive finite decimals in `[0.1, 86400]`. Never interpret zero or a malformed value as immediate destruction. |
+| `quick-window` | `0` | Seconds after the newest close in which `quick-key` means commit. `0` disables quick commit, not retention or the explicit commit key. Range `0` or `[0.1, 86400]`, capped at the item's grace. |
 
-Defaults intentionally differ from the full profile. Changing timing options affects **future closes only**. Reload applies key changes and reconciles existing work; it must not grant an older item a fresh grace or quick window. Before assigning a key, inspect `list-keys -T prefix KEY`. Later explicit bindings can override the plugin's. Removing a plugin binding cannot reconstruct an overwritten user command: restore it in the user's config.
+Changing timing options affects **future closes only**. Reload applies key changes and reconciles existing work; it must not grant an older item a fresh grace or quick window. Before assigning a key, inspect `list-keys -T prefix KEY`. Later explicit bindings can override the plugin's. Removing a plugin binding cannot reconstruct an overwritten user command: restore it in the user's config.
 
 ## Interaction contract
 
@@ -82,7 +82,7 @@ Defaults intentionally differ from the full profile. Changing timing options aff
 | SC7 | Make state understandable with or without a theme. | Short client-targeted feedback on close/undo/refusal. Optional status fields show the correct client's count, kind, remaining seconds and quick eligibility. No per-tick popups. |
 | SC8 | Protect work if someone visits, shares or structurally changes it, or if identity is uncertain. | No destructive fallback. Safe recovery documented and verified in concurrency and failure tests. |
 | SC9 | Install, reload, upgrade and remove without replacing unrelated config or hooks. | Empty install binds nothing. Stable repeated loads, no duplicate timers with authority, no new persistent service or on-disk undo history. |
-| SC10 | Offer optional irreversible actions without conflating current focus with a pending close. | Quick commit, dedicated commit and deliberate two-key immediate quit have independent tests, including races. |
+| SC10 | Only destroy an exact pending item. | Quick commit, dedicated commit and optional handoff have independent tests. No stale action enters a table or targets current focus. |
 
 ### Close, stack and landing behavior
 
@@ -91,11 +91,11 @@ Defaults intentionally differ from the full profile. Changing timing options aff
 - Example: close pane A, then window B. Undo restores B, then A if A's independent deadline has not passed. If B expires while an undo for B is queued, that key must **not** undo A. A subsequent fresh key can address A. Another client has its own stack, even if entries share storage.
 - A detached client loses its interactive undo identity. The original deadlines continue; a new attach does not acquire the old stack. Explain how to adopt work manually before expiry. No permanent synchronization process runs after the last pending record is retired.
 
-### Three different irreversible actions
+### Expiry, commit and optional handoff
 
 1. **Expiry** is automatic, subject to the structural safety checks. It destroys the recorded tmux object, not a process tree outside tmux.
-2. **Commit** acts only on the newest pending item belonging to this client. An optional dedicated key is available throughout retention. The optional quick path accepts `quit-key` only during the newest close's short window. A second close permanently disarms the previous quick opportunity. Undoing the second does not rearm the first.
-3. **Immediate quit** is an optional separate second stroke. When `quit-key` was pressed with no quick opportunity, show `q pane · w window · s session · Esc cancel` and await one key. `q`, `w`, `s` destroy the **current** object at that scope, bypassing undo; these actions never mean “commit an older pending close.” Escape or any other key cancels without destruction. A stale quick action never falls through into this menu. A changed target while the menu is open must cancel, not retarget.
+2. **Commit** acts only on the newest pending item belonging to this client. An optional dedicated key is available throughout retention. The optional quick path accepts `quick-key` only during the newest close's short window. A second close permanently disarms the previous quick opportunity. Undoing the second does not rearm the first.
+3. **Handoff** is not a kill. If quick commit was explicitly unavailable at key time and that decision remains valid, enter the optional caller-supplied table for the next key. Never send a key or run a fallback command. No table configured? Give a brief message. A stale or malformed request does neither commit nor handoff. The caller alone defines any second stroke or menu.
 
 ## Safety and recovery
 
@@ -112,18 +112,14 @@ The plugin exports safe **tmux formats**, not shell snippets. With a custom bar,
 
 ```tmux
 # Optional: filter pending sessions and the shared holder in a user-owned picker.
-bind-key W choose-tree -s -f '#{==:#{@tmux_close_pending},}'
-
-# Optional: before loading Tubular, if the quit menu is enabled.
-set -ag @tubular_tables ' soft-close-quit:quit'
-set -g @tubular_quit_color '#e08083'
+choose-tree -s -f '#{==:#{@soft-close-pending},}'
 ```
 
-[Technical integration contract](SPEC.md#public-formats) includes the per-client kind/count fields and a tint example. Neither a theme nor a picker is required for correct operation.
+[Technical integration contract](SPEC.md#public-formats) includes the per-client kind/count fields. Neither a theme nor a picker is required for correct operation.
 
 ## Delivery gates
 
 1. Demonstrate live identity, private landing, exact undo, safe promotion and refusal on disposable servers. No public release with an unresolved wrong-target destruction case.
 2. Exercise clients racing with expiry, reattachment, adoption, corrupt metadata, a replaced socket, lost clock and config reload. Require **zero** unrelated object deaths, leaked input, or silent fallbacks. An unattested configuration is unsupported, not “probably fine.”
-3. Add bindings, optional quit flow, diagnostic messages, formatting and picker examples. Verify first install, manual install, disabled keys, profile parity and removal on a clean server without any other plugin.
+3. Add bindings, optional handoff, diagnostic messages, formatting and picker examples. Verify first install, manual install, disabled keys, two unrelated synthetic profiles and removal on a clean server without any other plugin.
 4. Publish a license, changelog, compatibility matrix, install and upgrade steps, known limitations, a small reproducible demo, recovery procedures and a link to the isolated tests. Remove design-stage notices only when installable. Keep the user-facing README shorter than this document.

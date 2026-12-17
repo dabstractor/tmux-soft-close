@@ -12,12 +12,12 @@ set -g @soft-close-undo-key   'u'
 set -g @soft-close-grace-pane 15
 ```
 
-With two panes, press **prefix + X**. The pane leaves your layout. Press **prefix + u** before expiry to bring back the same live pane. A last pane counts as a window; a last window counts as a session. Their default timers are 30 and 60 seconds. Choose keys you are willing to rebind.
+With two panes, press **prefix + X**. The pane leaves your layout. Press **prefix + u** before expiry to bring back the same live pane. A last pane counts as a window; a last window counts as a session. The default is 30 seconds for every scope unless you override it. Choose keys you are willing to rebind.
 
 **Important:** work continues while hidden. When the deadline passes, an unchanged, still-protected target is destroyed. Reopening or changing its tmux structure cancels destruction. Ordinary activity inside a process does **not** stop the timer. Native kills, application exits and server restarts are not undoable.
 
 - [First-run and full-keymap recipes](PRD.md#configuration) · [safety and recovery](PRD.md#safety-and-recovery)
 - [State machine and destruction guards](SPEC.md#destruction-protocol) · [release tests](SPEC.md#verification)
-- [Configuration prototype](https://github.com/dabstractor/tmux-config/blob/f435e994edd3fc790763156cc11331493c88ef18/scripts/soft-close.py) — source material, not an installation dependency.
+- [Standalone implementation checklist](SPEC.md#standalone-implementation-checklist) — no external config or personal keymap required. Keys, menus, styles and integrations belong to the caller.
 
 No [Tubular](https://github.com/dabstractor/tubular-tmux), persistence plugin or [repeat group](https://github.com/dabstractor/tmux-bind-repeat) required. Close and undo actions are deliberately **not repeatable**.
