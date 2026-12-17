@@ -23,8 +23,12 @@ Initial target: Unix, tmux 3.8+ and Python 3.9+ with `fcntl`, `subprocess`, `jso
 2. An identity is scoped to one server incarnation. Names, indices, current selection, socket path alone and the most recently used pane are never sufficient targets. The holder's reserved name is a convenience, not proof of ownership.
 3. A key event refers to the target **at the key event**, before waiting for a helper or lock. Never substitute the current stack top if the captured one was retired. An expired quick commit cannot hand off to another table. Automatic expiry never targets a landing workspace.
 4. The original PTY is moved, never respawned. A normal process exit retires or invalidates a record; it is not a new soft close. Never send application keystrokes or OS signals for cleanup. The only disposable process is a positively identified plugin bootstrap, never a shell guessed by name.
-5. A reconnect, visit, grouping, link or structural mismatch cannot silently reauthorize an object. The lock serializes **our helpers only**, not arbitrary tmux clients. Enforce the final check inside the server. If a guarantee cannot be met on a target version, disable that destructive path and report why.
+5. A visit or **observed** grouping, link or structural mismatch permanently revokes that record's authority, even if a later snapshot looks identical. The lock serializes **our helpers only**, not arbitrary tmux clients. Enforce the final check inside the server. If a guarantee cannot be met on a target version, disable that destructive path and report why.
 6. Runtime metadata belongs to this tmux server. One client cannot undo another's work. No pending keys are captured at root, no timeout changes a later key table, and no status renderer or picker is an authority source.
+
+### Observation boundary
+
+An attach or switch into protected work must synchronously invalidate its protection mark, including a visit that ends before the next tick. Validate this on each supported build. In contrast, structural protection is a snapshot guarantee: compare membership, PTY identities, grouping and link flags during transitions, at ticks and at the final server guard. Any observed difference retires authority; never refresh the saved fingerprint to match. A link followed by an unlink wholly between checks may be invisible. Do not promise that such a transient change cancels expiry. If a build supplies reliable synchronous invalidation for more events, test and document those separately. Include two fixtures: mismatch observed then reverted (must keep) and entirely between checks (follow final snapshot unless a revocation was latched).
 
 ## Installation and binding ownership
 
@@ -35,6 +39,14 @@ Resolve the plugin root relative to the executable and the server from the invok
 Use `subprocess.run` with argument lists, explicit encoding, bounded timeouts, captured output and checked return codes. Follow-up calls require `tmux -N -S <socket>` with inherited `TMUX` and `TMUX_PANE` removed; no fallback, implicit new server, shell evaluation of data or user-controlled command construction. Scope targets explicitly even when a client context is available. Separate diagnostics from protocol data. Bound and escape any data displayed as a tmux format. Preserve `#`, `%`, quotes, spaces, tabs and Unicode safely; avoid parsing free-form names as delimiters in identity records.
 
 Read the [global settings](PRD.md#configuration) into a candidate snapshot. Parse strict finite decimal seconds, ranges as specified, no `NaN`, infinities, exponent tricks or “invalid means zero.” Resolve key names with tmux semantics. Reject duplicate canonical keys across actions, `Any`, `None`, mouse pseudo-keys and malformed tokens. Require undo whenever any close key is configured. Do not partially apply a bad profile. No options configured and no existing state: no keys, clock, lifecycle hooks or UI changes.
+
+### Guard every write against socket replacement
+
+Use a single transport API for mutations. A separate identity query followed by a new `tmux -S` process is not a guard. Each write must either use the original verified, still-open server connection without reconnection, or submit **one** request in which the receiving server checks its own `#{pid}`, `#{start_time}` and expected nonce before running the entire native write branch. No unchecked command after a conditional, implicit retry, asynchronous continuation or fallback to the current occupant of the socket. For initial nonce creation, require the invoking server's captured PID/start time and an absent nonce in that same branch; reread the winner on concurrent initialization. Never initialize from an action or worker. A mismatch is terminal, not permission to seed a new nonce.
+
+This includes marker/ledger/status writes, hook and binding installation/removal, landing/holder creation, parking, restore, cleanup, handoff, feedback and every destructive action. A worker must also check generation. Do not report a mismatch by writing a message into the replacement server. Treat a false branch as refusal even if the CLI exited zero; require positive acknowledgment or verified readback. A server-identity guard alone does not establish target safety within that server.
+
+Fault-inject a replacement immediately before **each class of write** after the last successful read. Reuse the path and matching tmux object IDs on an isolated second server. Verify no new options, hooks, messages, keys, sessions, moves, focus changes or deaths there. Exercise this at initialization, during undo and on a worker tick, not only on expiry.
 
 ### Install or reconcile
 
@@ -136,6 +148,8 @@ if anything is unknown: preserve/recover; do not issue a kill
 ```
 
 Recompute this against fresh tmux data. **Also** check the server nonce, object token, session/holder ID and mark, attachment/grouping, exact membership and final target in the server immediately before execution. Use a targeted native format guard (`if-shell -F` or a stronger verified equivalent) and a direct native command with explicit ID, no intervening background job or shell. Compare canonical, delimiter-safe complete format output (`#{W:...}` and `#{P:...}` as appropriate), not substring matches. Test target scoping with several sessions and linked windows. Do not assume a client-side check plus a later CLI kill is atomic. Verify actual command-queue interleaving on supported tmux builds; if the guard cannot prevent retargeting, **withhold that destructive path**.
+
+**Required proof per supported build:** establish the ordering *after* successful predicate evaluation and *before* native destruction. A test barrier before submission, a helper lock, one CLI invocation or many passing stress runs alone do not prove this. Record the tmux build identifier and the relevant command-queue dispatch/continuation behavior from source or instrumented traces. On an isolated instrumented build, queue a competing attach or move after the guard succeeds, without introducing a yield absent from production. Demonstrate that it cannot take effect until the kill completes, or that a final indivisible recheck prevents destruction if it wins. Repeat for each scope and commit/expiry path. If not established, refuse to enable the affected close scope **before parking**, report the unsupported build and preserve any pending work without killing. Never advertise guarded destruction based on `if-shell -F` alone.
 
 | Effective kind | Authorized destruction only |
 | --- | --- |

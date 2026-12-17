@@ -14,7 +14,7 @@ set -g @soft-close-grace-pane 15
 
 With two panes, press **prefix + X**. The pane leaves your layout. Press **prefix + u** before expiry to bring back the same live pane. A last pane counts as a window; a last window counts as a session. The default is 30 seconds for every scope unless you override it. Choose keys you are willing to rebind.
 
-**Important:** work continues while hidden. When the deadline passes, an unchanged, still-protected target is destroyed. Reopening or changing its tmux structure cancels destruction. Ordinary activity inside a process does **not** stop the timer. Native kills, application exits and server restarts are not undoable.
+**Important:** work continues while hidden. When the deadline passes, an unchanged, still-protected target is destroyed. Reopening or a detected structural change cancels destruction. A change reversed between checks can go unnoticed. Ordinary activity inside a process does **not** stop the timer. Native kills, application exits and server restarts are not undoable.
 
 - [First-run and full-keymap recipes](PRD.md#configuration) · [safety and recovery](PRD.md#safety-and-recovery)
 - [State machine and destruction guards](SPEC.md#destruction-protocol) · [release tests](SPEC.md#verification)
